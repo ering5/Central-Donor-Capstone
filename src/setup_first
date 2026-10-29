@@ -1,0 +1,65 @@
+
+"""One-time setup. Run With Wizard"""
+
+import sys
+from getpass import getpass
+
+from db.auth import (
+    initialize_database,
+    create_user,
+    list_users,
+)
+from db.encryption import export_recovery_key
+
+
+def show_recovery_key():
+    """Show the database key once so a recovery copy can be stored safely."""
+
+    key = export_recovery_key()
+
+    print()
+    print("=" * 66)
+    print("RECOVERY KEY - SAVE THIS NOW")
+    print("=" * 66)
+    print("The donor database is encrypted. If this computer or Windows")
+    print("account is ever replaced or reset, this key is the only way to")
+    print("open the data again (including from backups).")
+    print()
+    print("Store it away from this computer, for example in a password")
+    print("manager or on paper in a locked drawer:")
+    print()
+    print(f"    {key}")
+    print()
+
+    while input("Type SAVED once you have stored the key: ").strip().upper() != "SAVED":
+        pass
+
+
+try:
+    initialize_database()
+except RuntimeError as error:
+    print(f"Setup could not open the database: {error}")
+    sys.exit(1)
+
+if any(user["role"] == "administrator" for user in list_users()):
+    print("An administrator already exists. Setup is disabled.")
+    sys.exit(0)
+
+print("Create the first administrator account.")
+username = input("Username: ").strip()
+password = getpass("Password (minimum 12 characters): ")
+confirm = getpass("Confirm password: ")
+
+if password != confirm:
+    print("Passwords do not match.")
+    sys.exit(1)
+
+try:
+    create_user(username, password, "administrator")
+except ValueError as error:
+    print(f"Could not create account: {error}")
+    sys.exit(1)
+
+print("Administrator account created successfully.")
+
+show_recovery_key()
