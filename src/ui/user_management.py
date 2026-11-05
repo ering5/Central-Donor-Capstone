@@ -20,9 +20,7 @@ ROLE_LABELS = {
 LABEL_TO_ROLE = {label: role for role, label in ROLE_LABELS.items()}
 
 
-def role_label(role: str | None) -> str:
-    if role is None:
-        return ROLE_LABELS["regular"]
+def role_label(role):
     return ROLE_LABELS.get(role, role)
 
 
@@ -109,6 +107,7 @@ class CreateUserDialog(_BaseDialog):
                 self.username_entry.get(),
                 password,
                 LABEL_TO_ROLE[self.role_menu.get()],
+                actor=self.current_user,
             )
         except ValueError as exc:
             messagebox.showerror("Cannot Create User", str(exc), parent=self)
@@ -149,7 +148,9 @@ class ManageUserDialog(_BaseDialog):
         self.role_menu = ctk.CTkOptionMenu(
             role_row, values=list(LABEL_TO_ROLE), width=180
         )
-        self.role_menu.set(role_label(self.user["role"]))
+        self.role_menu.set(
+            role_label(self.user["role"]) or ROLE_LABELS["regular"]
+        )
         self.role_menu.pack(side="left", padx=(0, 10))
         self.role_button = ctk.CTkButton(
             role_row, text="Save Role", width=100, command=self.save_role

@@ -2,45 +2,29 @@
 import customtkinter as ctk
 from tkinter import ttk, messagebox
 
+from db.auth import user_has_permission
+from db.donations import format_amount, list_donations
+from ui.donation_dialog import DonationDialog
+
 
 class DonorRecordsScreen(ctk.CTkFrame):
 
-    def __init__(self, master, on_back):
+    def __init__(self, master, on_back, current_user):
         super().__init__(master)
 
         self.on_back = on_back
+        self.current_user = current_user
 
-        # Temporary sample data
-        # The database will replace this later.
-        self.donations = [
-            {
-                "number": "1",
-                "date": "2026-10-10",
-                "name": "Jane Smith",
-                "address": "123 Main Street",
-                "amount": 100.00,
-                "method": "Cheque"
-            },
-            {
-                "number": "2",
-                "date": "2026-10-12",
-                "name": "John Brown",
-                "address": "45 Oak Avenue",
-                "amount": 50.00,
-                "method": "Cash"
-            },
-            {
-                "number": "3",
-                "date": "2026-10-15",
-                "name": "Mary Wilson",
-                "address": "78 Park Road",
-                "amount": 250.00,
-                "method": "Online"
-            }
-        ]
+        # Viewer accounts can look at and search records, nothing more.
+        # The database layer enforces this too; this just keeps the
+        # interface honest.
+        self.can_edit = user_has_permission(current_user, "edit_records")
+
+        self.donations = []
+        self.donations_by_id = {}
 
         self.create_widgets()
-        self.display_donations()
+        self.load_donations()
 
     def create_widgets(self):
 
@@ -57,7 +41,15 @@ class DonorRecordsScreen(ctk.CTkFrame):
             text="Search and manage donation records.",
             font=("Arial", 14)
         )
-        subtitle.pack(anchor="w", padx=25, pady=(0, 20))
+        subtitle.pack(anchor="w", padx=25, pady=(0, 20 if self.can_edit else 5))
+
+        if not self.can_edit:
+            ctk.CTkLabel(
+                self,
+                text="View-only account: you can search and view records, "
+                     "but not add or change them.",
+                text_color="gray"
+            ).pack(anchor="w", padx=25, pady=(0, 15))
 
         # Search bar
         search_frame = ctk.CTkFrame(self, fg_color="transparent")
@@ -65,7 +57,7 @@ class DonorRecordsScreen(ctk.CTkFrame):
 
         self.search_entry = ctk.CTkEntry(
             search_frame,
-            placeholder_text="Search by name, address, date or method...",
+            placeholder_text="Search by name, address, date, method or notes...",
             height=38
         )
         self.search_entry.pack(
@@ -76,24 +68,27 @@ class DonorRecordsScreen(ctk.CTkFrame):
             "<KeyRelease>", self.search_donations
         )
 
-        add_button = ctk.CTkButton(
+        self.add_button = ctk.CTkButton(
             search_frame,
             text="+ Add Donation",
             height=38,
+            state="normal" if self.can_edit else "disabled",
             command=self.add_donation
         )
-        add_button.pack(side="right")
+        self.add_button.pack(side="right")
 
         # Action buttons
         action_frame = ctk.CTkFrame(self, fg_color="transparent")
         action_frame.pack(fill="x", padx=25, pady=10)
 
-        ctk.CTkButton(
+        self.edit_button = ctk.CTkButton(
             action_frame,
             text="Edit Selected",
             width=130,
+            state="normal" if self.can_edit else "disabled",
             command=self.edit_donation
-        ).pack(side="left", padx=(0, 10))
+        )
+        self.edit_button.pack(side="left", padx=(0, 10))
 
         ctk.CTkButton(
             action_frame,
@@ -116,7 +111,8 @@ class DonorRecordsScreen(ctk.CTkFrame):
             "name",
             "address",
             "amount",
-            "method"
+            "method",
+            "notes"
         )
 
         self.table = ttk.Treeview(
@@ -133,13 +129,19 @@ class DonorRecordsScreen(ctk.CTkFrame):
         self.table.heading("address", text="Address")
         self.table.heading("amount", text="Amount")
         self.table.heading("method", text="Method")
+        self.table.heading("notes", text="Notes")
 
         self.table.column("number", width=45, anchor="center")
         self.table.column("date", width=105, anchor="center")
         self.table.column("name", width=150)
         self.table.column("address", width=200)
         self.table.column("amount", width=100, anchor="e")
-        self.table.column("method", width=100)
+        self.table.column("method", width=90)
+        self.table.column("notes", width=180)
+
+        # Double-clicking a row opens it for editing (editors only)
+        if self.can_edit:
+            self.table.bind("<Double-1>", self.on_row_double_click)
 
         # Scrollbar for larger lists
         scrollbar = ttk.Scrollbar(
@@ -153,6 +155,20 @@ class DonorRecordsScreen(ctk.CTkFrame):
             side="left", fill="both", expand=True, padx=(10, 0), pady=10
         )
         scrollbar.pack(side="right", fill="y", padx=(0, 10), pady=10)
+
+    def load_donations(self):
+        """Reload every record from the database, keeping the search."""
+
+        try:
+            self.donations = list_donations(self.current_user)
+        except Exception as exc:
+            self.donations = []
+            messagebox.showerror(
+                "Could Not Load Records", str(exc), parent=self
+            )
+
+        self.donations_by_id = {d["id"]: d for d in self.donations}
+        self.search_donations()
 
     def display_donations(self, donations=None):
 
@@ -168,13 +184,15 @@ class DonorRecordsScreen(ctk.CTkFrame):
             self.table.insert(
                 "",
                 "end",
+                iid=str(donation["id"]),
                 values=(
-                    donation["number"],
+                    donation["id"],
                     donation["date"],
                     donation["name"],
                     donation["address"],
-                    f'${donation["amount"]:,.2f}',
-                    donation["method"]
+                    format_amount(donation["amount_cents"]),
+                    donation["method"],
+                    donation["notes"]
                 )
             )
 
@@ -185,32 +203,77 @@ class DonorRecordsScreen(ctk.CTkFrame):
         filtered_donations = []
 
         for donation in self.donations:
-            searchable_text = " ".join(
-                str(value) for value in donation.values()
-            ).lower()
+            searchable_text = " ".join((
+                str(donation["id"]),
+                donation["date"],
+                donation["name"],
+                donation["address"],
+                format_amount(donation["amount_cents"]),
+                donation["method"],
+                donation["notes"]
+            )).lower()
 
             if search_text in searchable_text:
                 filtered_donations.append(donation)
 
         self.display_donations(filtered_donations)
 
-    def add_donation(self):
-        messagebox.showinfo(
-            "Add Donation",
-            "The donation entry form will be added in a later step."
-        )
+    def get_selected_donation(self):
 
-    def edit_donation(self):
         selected = self.table.selection()
 
         if not selected:
             messagebox.showwarning(
                 "No Record Selected",
-                "Please select a donation record to edit."
+                "Please select a donation record first.",
+                parent=self
             )
+            return None
+
+        return self.donations_by_id.get(int(selected[0]))
+
+    def check_can_edit(self):
+
+        if not self.can_edit:
+            messagebox.showwarning(
+                "View-Only Account",
+                "Your account can view records but cannot add or "
+                "change them.",
+                parent=self
+            )
+            return False
+
+        return True
+
+    def add_donation(self):
+
+        if not self.check_can_edit():
             return
 
-        messagebox.showinfo(
-            "Edit Donation",
-            "The editing form will be added in a later step."
+        DonationDialog(
+            self,
+            self.current_user,
+            on_saved=self.load_donations
         )
+
+    def edit_donation(self):
+
+        if not self.check_can_edit():
+            return
+
+        donation = self.get_selected_donation()
+        if donation is None:
+            return
+
+        DonationDialog(
+            self,
+            self.current_user,
+            on_saved=self.load_donations,
+            donation=donation
+        )
+
+    def on_row_double_click(self, event):
+
+        # Ignore double-clicks on the column headings.
+        if self.table.identify_region(event.x, event.y) == "cell":
+            self.edit_donation()

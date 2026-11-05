@@ -1,4 +1,4 @@
-"""ui/main_menu.py"""
+"""ui/menu.py"""
 import customtkinter as ctk
 from db.auth import (
     authenticate_user,
@@ -29,7 +29,7 @@ class MainMenuScreen(ctk.CTkFrame):
         ).pack(pady=(0, 25))
 
         actions = [
-            ("Update/View Records", "view_records", on_records),
+            ("View Records", "view_records", on_records),
             ("Upload Files", "upload_files", on_upload),
             ("Generate Tax Receipts", "generate_receipts", on_receipts),
             ("Administrative Tools", "admin_tools", on_admin),

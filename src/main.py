@@ -97,7 +97,11 @@ class DonorApp(ctk.CTk):
 
     def show_upload(self):
         if self._require_permission("upload_files"):
-            self._switch_to(UploadFilesScreen, on_back=self.show_dashboard)
+            self._switch_to(
+                UploadFilesScreen,
+                on_back=self.show_dashboard,
+                current_user=self.current_user,
+            )
 
     def show_tax_receipts(self):
         if self._require_permission("generate_receipts"):
@@ -118,8 +122,14 @@ class DonorApp(ctk.CTk):
 
     def show_records(self):
         if self._require_permission("view_records"):
-            self._switch_to(DonorRecordsScreen, on_back=self.show_dashboard)
+            self._switch_to(
+                DonorRecordsScreen,
+                on_back=self.show_dashboard,
+                current_user=self.current_user,
+            )
 
+
+            
 
 if __name__ == "__main__":
     app = DonorApp()

@@ -7,6 +7,7 @@ the signed-in Windows account and is never stored beside the database.
 
 import re
 import secrets
+from contextlib import contextmanager
 from pathlib import Path
 
 import keyring
@@ -16,6 +17,11 @@ from sqlcipher3 import dbapi2 as sqlite
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_DIR / "data"
 DB_PATH = DATA_DIR / "donor.db"
+
+# Re-exported so other modules catch the SQLCipher exception class. It is NOT
+# a subclass of sqlite3.IntegrityError, so `except sqlite3.IntegrityError`
+# would never catch errors raised by these connections.
+IntegrityError = getattr(sqlite, "IntegrityError")
 
 KEYRING_SERVICE = "CentralDonor"
 KEYRING_ACCOUNT = "database-key"
@@ -88,7 +94,7 @@ def get_connection():
 
     key = get_database_key()
 
-    connection = sqlite.connect(str(DB_PATH))
+    connection = getattr(sqlite, "connect")(str(DB_PATH))
 
     try:
         # Raw-key form: SQLCipher uses these 32 bytes directly instead of
@@ -99,7 +105,7 @@ def get_connection():
         # Force SQLCipher to verify that the key opens the database.
         connection.execute("SELECT count(*) FROM sqlite_master").fetchone()
 
-        connection.row_factory = sqlite.Row
+        connection.row_factory = getattr(sqlite, "Row")
         connection.execute("PRAGMA foreign_keys = ON")
 
         return connection
@@ -107,3 +113,20 @@ def get_connection():
     except Exception:
         connection.close()
         raise
+
+
+@contextmanager
+def database_session():
+    """Open a connection for one unit of work.
+
+    Commits if the block finishes, rolls everything back if it raises, and
+    always closes the connection (a plain `with connection:` does not close
+    it). Changes and their audit-log entries made inside one session are
+    saved together or not at all.
+    """
+    connection = get_connection()
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()

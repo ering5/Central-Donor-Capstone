@@ -1,8 +1,10 @@
 """Admin menu page."""
 import customtkinter as ctk
 from tkinter import messagebox
+from typing import cast
 
 from db.auth import delete_user, list_users, user_has_permission
+from ui.activity_log import ActivityLogWindow
 from ui.user_management import (
     CreateUserDialog,
     ManageUserDialog,
@@ -18,6 +20,7 @@ class AdminScreen(ctk.CTkFrame):
         self.on_back = on_back
         self.current_user = current_user
         self.users = {}
+        self.activity_window = None
         # 0 means "nobody selected" (database ids start at 1).
         self.selected_user_id = ctk.IntVar(value=0)
 
@@ -125,9 +128,7 @@ class AdminScreen(ctk.CTkFrame):
             text="System Activity",
             width=250,
             height=40,
-            command=lambda: self.not_available(
-                "System Activity"
-            )
+            command=self.view_activity
         ).pack(anchor="w", padx=25, pady=5)
 
         ctk.CTkButton(
@@ -157,7 +158,9 @@ class AdminScreen(ctk.CTkFrame):
             widget.destroy()
 
         try:
-            self.users = {user["id"]: user for user in list_users()}
+            self.users = {
+                user["id"]: user for user in cast(list, list_users())
+            }
         except Exception as exc:
             # Show the problem on screen instead of leaving the page blank.
             self.users = {}
@@ -189,7 +192,7 @@ class AdminScreen(ctk.CTkFrame):
                 font=("Arial", 14, "bold")
             ).pack(side="left", padx=10)
 
-            status = role_label(user["role"])
+            status = role_label(user["role"]) or ""
             if not user["active"]:
                 status += " (inactive)"
 
@@ -267,6 +270,19 @@ class AdminScreen(ctk.CTkFrame):
             return
 
         self.display_users()
+
+    def view_activity(self):
+        """Open the activity log window (or bring it forward if open)."""
+
+        window = self.activity_window
+
+        if window is not None and window.winfo_exists():
+            window.load_entries()
+            window.lift()
+            window.focus_force()
+            return
+
+        self.activity_window = ActivityLogWindow(self, self.current_user)
 
     def not_available(self, feature):
 
