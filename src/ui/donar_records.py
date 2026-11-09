@@ -1,9 +1,8 @@
-
 import customtkinter as ctk
 from tkinter import ttk, messagebox
 
 from db.auth import user_has_permission
-from db.donations import format_amount, list_donations
+from db.donations import SOURCE_LABELS, format_amount, list_donations
 from ui.donation_dialog import DonationDialog
 
 
@@ -112,6 +111,7 @@ class DonorRecordsScreen(ctk.CTkFrame):
             "address",
             "amount",
             "method",
+            "source",
             "notes"
         )
 
@@ -123,20 +123,22 @@ class DonorRecordsScreen(ctk.CTkFrame):
         )
 
         # Column headings and widths
-        self.table.heading("number", text="#")
+        self.table.heading("number", text="Receipt #")
         self.table.heading("date", text="Date")
         self.table.heading("name", text="Name")
         self.table.heading("address", text="Address")
         self.table.heading("amount", text="Amount")
         self.table.heading("method", text="Method")
+        self.table.heading("source", text="Source")
         self.table.heading("notes", text="Notes")
 
-        self.table.column("number", width=45, anchor="center")
+        self.table.column("number", width=85, anchor="center")
         self.table.column("date", width=105, anchor="center")
         self.table.column("name", width=150)
         self.table.column("address", width=200)
         self.table.column("amount", width=100, anchor="e")
         self.table.column("method", width=90)
+        self.table.column("source", width=95)
         self.table.column("notes", width=180)
 
         # Double-clicking a row opens it for editing (editors only)
@@ -186,12 +188,13 @@ class DonorRecordsScreen(ctk.CTkFrame):
                 "end",
                 iid=str(donation["id"]),
                 values=(
-                    donation["id"],
+                    donation["receipt_ref"],
                     donation["date"],
                     donation["name"],
                     donation["address"],
                     format_amount(donation["amount_cents"]),
                     donation["method"],
+                    SOURCE_LABELS.get(donation["source"], donation["source"]),
                     donation["notes"]
                 )
             )
@@ -203,15 +206,22 @@ class DonorRecordsScreen(ctk.CTkFrame):
         filtered_donations = []
 
         for donation in self.donations:
-            searchable_text = " ".join((
-                str(donation["id"]),
-                donation["date"],
-                donation["name"],
-                donation["address"],
-                format_amount(donation["amount_cents"]),
-                donation["method"],
-                donation["notes"]
-            )).lower()
+            searchable_text = " ".join(
+                str(value or "")
+                for value in (
+                    donation.get("receipt_ref"),
+                    donation.get("date"),
+                    donation.get("name"),
+                    donation.get("address"),
+                    format_amount(donation.get("amount_cents", 0)),
+                    donation.get("method"),
+                    SOURCE_LABELS.get(
+                        str(donation.get("source") or ""),
+                        donation.get("source") or ""
+                    ),
+                    donation.get("notes"),
+                )
+            ).lower()
 
             if search_text in searchable_text:
                 filtered_donations.append(donation)

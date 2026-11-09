@@ -1,9 +1,9 @@
 """Admin menu page."""
 import customtkinter as ctk
 from tkinter import messagebox
-from typing import cast
 
 from db.auth import delete_user, list_users, user_has_permission
+from tax_receipts.charity_dialog import CharityDetailsDialog
 from ui.activity_log import ActivityLogWindow
 from ui.user_management import (
     CreateUserDialog,
@@ -136,9 +136,7 @@ class AdminScreen(ctk.CTkFrame):
             text="System Settings",
             width=250,
             height=40,
-            command=lambda: self.not_available(
-                "System Settings"
-            )
+            command=self.open_settings
         ).pack(anchor="w", padx=25, pady=5)
 
         ctk.CTkButton(
@@ -158,9 +156,7 @@ class AdminScreen(ctk.CTkFrame):
             widget.destroy()
 
         try:
-            self.users = {
-                user["id"]: user for user in cast(list, list_users())
-            }
+            self.users = {user["id"]: user for user in list_users()}
         except Exception as exc:
             # Show the problem on screen instead of leaving the page blank.
             self.users = {}
@@ -283,6 +279,11 @@ class AdminScreen(ctk.CTkFrame):
             return
 
         self.activity_window = ActivityLogWindow(self, self.current_user)
+
+    def open_settings(self):
+        """Charity details printed on tax receipts."""
+
+        CharityDetailsDialog(self, self.current_user)
 
     def not_available(self, feature):
 

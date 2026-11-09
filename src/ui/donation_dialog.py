@@ -47,7 +47,7 @@ class DonationDialog(ctk.CTkToplevel):
             return
 
         self.title("Edit Donation" if self.editing else "Add Donation")
-        self.geometry("470x700")
+        self.geometry("470x760")
         self.resizable(False, False)
         self.transient(master.winfo_toplevel())
 
@@ -87,6 +87,19 @@ class DonationDialog(ctk.CTkToplevel):
             font=("Arial", 22, "bold")
         ).pack(anchor="w", padx=25, pady=(20, 0))
 
+        if self.donation is not None and self.donation.get("pre_receipted"):
+            reference = self.donation.get("receipt_ref")
+            ctk.CTkLabel(
+                self,
+                text=(
+                    f"A tax receipt"
+                    f"{f' ({reference})' if reference else ''} has already "
+                    "been issued for this donation. Changing the amount or "
+                    "date here does not change that receipt."
+                ),
+                text_color="#b36b00", wraplength=410, justify="left"
+            ).pack(anchor="w", padx=25, pady=(8, 0))
+
         # Existing or new donor (new donors are only offered when adding)
         self.mode = ctk.StringVar(value=EXISTING if self.donors else NEW)
 
@@ -112,10 +125,10 @@ class DonationDialog(ctk.CTkToplevel):
         self.donor_menu.pack(fill="x", pady=(2, 0))
 
         if self.editing:
+            donation = self.donation or {}
             donor = next(
                 (d for d in self.donors
-                 if self.donation is not None
-                 and d["id"] == self.donation["donor_id"]),
+                 if d["id"] == donation.get("donor_id")),
                 None
             )
             self.donor_menu.set(self._label_for(donor) if donor else PLACEHOLDER)
@@ -241,16 +254,21 @@ class DonationDialog(ctk.CTkToplevel):
                     "or switch to New donor."
                 )
 
-            if self.donation is not None:
+            if self.editing:
+                donation = self.donation
+                if donation is None:
+                    raise ValueError("No donation selected for editing.")
+
                 update_donation(
                     self.current_user,
-                    self.donation["id"],
+                    donation["id"],
                     donor_id=donor["id"] if donor else None,
                     donor_name=self.name_entry.get(),
                     donor_address=self.address_entry.get(),
                     **details
                 )
-            elif donor is not None:
+            elif using_existing:
+                assert donor is not None
                 add_donation(
                     self.current_user, donor_id=donor["id"], **details
                 )

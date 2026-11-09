@@ -14,6 +14,15 @@ from db.encryption import database_session
 
 PAYMENT_METHODS = ("Cash", "Cheque", "Debit", "Online", "In-kind", "Other")
 
+# Where a donation came from. Benevity and CanadaHelps issue their own tax
+# receipts, so those donations are stored as already receipted (pre_receipted)
+# and the receipt feature must never issue a second receipt for them.
+SOURCE_LABELS = {
+    "direct": "Direct",
+    "benevity": "Benevity",
+    "canadahelps": "CanadaHelps",
+}
+
 MAX_NAME_LENGTH = 100
 MAX_ADDRESS_LENGTH = 250
 MAX_NOTES_LENGTH = 500
@@ -56,13 +65,47 @@ def initialize_donation_tables():
                 amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
                 method TEXT NOT NULL,
                 notes TEXT NOT NULL DEFAULT '',
+                source TEXT NOT NULL DEFAULT 'direct',
+                external_id TEXT,
+                receipt_ref TEXT NOT NULL DEFAULT '',
+                pre_receipted INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
         """)
+
+        # Databases created before imports existed lack the newer columns.
+        existing_columns = {
+            row["name"]
+            for row in connection.execute(
+                "PRAGMA table_info(donations)"
+            ).fetchall()
+        }
+        for column, definition in (
+            ("source", "TEXT NOT NULL DEFAULT 'direct'"),
+            ("external_id", "TEXT"),
+            ("receipt_ref", "TEXT NOT NULL DEFAULT ''"),
+            ("pre_receipted", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if column not in existing_columns:
+                connection.execute(
+                    f"ALTER TABLE donations ADD COLUMN {column} {definition}"
+                )
+
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_donations_donor "
             "ON donations(donor_id)"
+        )
+        # No two of the charity's own donations may share a receipt number.
+        connection.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_donations_direct_receipt "
+            "ON donations(receipt_ref) "
+            "WHERE source = 'direct' AND receipt_ref <> ''"
+        )
+        # A platform transaction can be stored only once.
+        connection.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_donations_external "
+            "ON donations(source, external_id) WHERE external_id IS NOT NULL"
         )
 
     _schema_ready = True
@@ -204,6 +247,9 @@ def list_donations(current_user):
                    d.amount_cents,
                    d.method,
                    d.notes,
+                   d.source,
+                   d.receipt_ref,
+                   d.pre_receipted,
                    n.name,
                    n.address
             FROM donations AS d
@@ -276,7 +322,7 @@ def add_donation(
         ).lastrowid
 
         details = (
-            f"Donation #{donation_id}: {format_amount(amount_cents)} by "
+            f"Donation of {format_amount(amount_cents)} by "
             f"{method} dated {donation_date} from '{name}'."
         )
         if notes:
@@ -320,7 +366,7 @@ def update_donation(
         old = connection.execute(
             """
             SELECT d.donor_id, d.donation_date, d.amount_cents, d.method,
-                   d.notes, n.name AS donor_name
+                   d.notes, d.receipt_ref, n.name AS donor_name
             FROM donations AS d
             JOIN donors AS n ON n.id = d.donor_id
             WHERE d.id = ?
@@ -395,5 +441,9 @@ def update_donation(
             log_event(
                 connection, current_user, "donation_edited", "donation",
                 donation_id,
-                f"Donation #{donation_id}: " + "; ".join(changes) + ".",
+                f"Donation of {format_amount(old['amount_cents'])} from "
+                f"'{old['donor_name']}' dated {old['donation_date']}"
+                + (f" (receipt {old['receipt_ref']})"
+                   if old["receipt_ref"] else "")
+                + ": " + "; ".join(changes) + ".",
             )

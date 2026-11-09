@@ -3,15 +3,17 @@ from tkinter import messagebox
 
 import customtkinter as ctk
 from ui.login_page import loginPageScreen
-from ui.donation_records import DonorRecordsScreen
+from ui.donar_records import DonorRecordsScreen
 from ui.upload_files import UploadFilesScreen
 from ui.admin import AdminScreen
 from ui.menu import MainMenuScreen, ChangePasswordScreen
 from tax_receipts.tax_receipts import TaxReceiptsScreen
+from ui.nice_setup import FirstAdminSetupPage
 from db.auth import (
     initialize_database,
     authenticate_user,
     user_has_permission,
+    list_users,
 )
 
 # Basic appearance settings
@@ -29,7 +31,13 @@ class DonorApp(ctk.CTk):
         self.minsize(650, 450)
         initialize_database()
         self.current_user = None
-        self.show_login()
+        users = list_users()
+
+        if not any(user["role"] == "administrator" for user in users):
+          self.show_setup()
+        else:
+         self.show_login()
+        
 
     # ---------- helpers ----------
 
@@ -80,7 +88,13 @@ class DonorApp(ctk.CTk):
             on_change_password=self.show_change_password,
             on_logout=self.show_login,
         )
+    def show_setup(self):
+     self.current_user = None
 
+     self._switch_to(
+        FirstAdminSetupPage,
+        on_complete=self.show_login,
+    )
     # ---------- other screens ----------
 
     def show_change_password(self):
@@ -105,7 +119,12 @@ class DonorApp(ctk.CTk):
 
     def show_tax_receipts(self):
         if self._require_permission("generate_receipts"):
-            self._switch_to(TaxReceiptsScreen, on_back=self.show_dashboard)
+            self._switch_to(
+             TaxReceiptsScreen,
+             on_back=self.show_dashboard,
+             current_user=self.current_user,
+)
+            
 
     def show_admin(self):
      if not user_has_permission(self.current_user, "manage_users"):
@@ -114,7 +133,8 @@ class DonorApp(ctk.CTk):
         )
         return
 
-     self._switch_to(
+     else :
+        self._switch_to(
         AdminScreen,
         on_back=self.show_dashboard,
         current_user=self.current_user,

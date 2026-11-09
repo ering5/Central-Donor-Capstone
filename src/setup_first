@@ -1,5 +1,6 @@
 
-"""One-time setup. Run With Wizard"""
+"""setup_first.py
+Run this script to create the first administrator account and store a recovery key."""
 
 import sys
 from getpass import getpass

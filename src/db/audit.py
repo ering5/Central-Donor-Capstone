@@ -27,6 +27,9 @@ ACTION_LABELS = {
     "donation_added": "Donation added",
     "donation_edited": "Donation edited",
     "donations_imported": "Donations imported",
+    "receipt_issued": "Receipt issued",
+    "receipt_voided": "Receipt voided",
+    "charity_settings_changed": "Charity details changed",
 }
 
 CATEGORY_LABELS = {
@@ -34,6 +37,7 @@ CATEGORY_LABELS = {
     "logins": "Sign-ins",
     "users": "User accounts",
     "donations": "Donations and donors",
+    "receipts": "Receipts and settings",
 }
 
 CATEGORY_ACTIONS = {
@@ -54,6 +58,11 @@ CATEGORY_ACTIONS = {
         "donation_added",
         "donation_edited",
         "donations_imported",
+    ),
+    "receipts": (
+        "receipt_issued",
+        "receipt_voided",
+        "charity_settings_changed",
     ),
 }
 

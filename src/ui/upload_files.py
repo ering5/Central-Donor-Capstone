@@ -17,6 +17,7 @@ NEEDS_ATTENTION = "Needs attention"
 STATUS_LABELS = {
     "ready": "Ready",
     "duplicate": "Duplicate",
+    "skipped": "Skipped",
     "error": "Problem",
 }
 
@@ -86,8 +87,8 @@ class UploadFilesScreen(ctk.CTkFrame):
 
         ctk.CTkLabel(
             panel,
-            text="Expected columns:  #   Date   Name   Address   Amount   "
-                 "Method",
+            text="Your own list (columns: #  Date  Name  Address  Amount  "
+                 "Method), a Benevity report, or a CanadaHelps data download",
             text_color="gray"
         ).pack(pady=(0, 5))
 
@@ -288,7 +289,7 @@ class UploadFilesScreen(ctk.CTkFrame):
         table_frame.pack(fill="both", expand=True, padx=25, pady=(0, 10))
 
         columns = (
-            "row", "status", "date", "name", "address",
+            "row", "status", "receipt", "date", "name", "address",
             "amount", "method", "issues"
         )
 
@@ -300,7 +301,8 @@ class UploadFilesScreen(ctk.CTkFrame):
         )
 
         headings = {
-            "row": "Row", "status": "Status", "date": "Date",
+            "row": "Row", "status": "Status", "receipt": "Receipt #",
+            "date": "Date",
             "name": "Name", "address": "Address", "amount": "Amount",
             "method": "Method", "issues": "Notes"
         }
@@ -309,6 +311,7 @@ class UploadFilesScreen(ctk.CTkFrame):
 
         self.table.column("row", width=125, stretch=False)
         self.table.column("status", width=85, anchor="center", stretch=False)
+        self.table.column("receipt", width=85, anchor="center", stretch=False)
         self.table.column("date", width=95, anchor="center", stretch=False)
         self.table.column("name", width=140)
         self.table.column("address", width=170)
@@ -318,30 +321,18 @@ class UploadFilesScreen(ctk.CTkFrame):
 
         self.table.tag_configure("error", foreground="#b33a3a")
         self.table.tag_configure("duplicate", foreground="#b36b00")
+        self.table.tag_configure("skipped", foreground="gray")
         self.table.tag_configure("warning", foreground="#7a6200")
 
         scrollbar = ttk.Scrollbar(
             table_frame, orient="vertical", command=self.table.yview
         )
-        horizontal_scrollbar = ttk.Scrollbar(
-            table_frame, orient="horizontal", command=self.table.xview
-        )
-        self.table.configure(
-            yscrollcommand=scrollbar.set,
-            xscrollcommand=horizontal_scrollbar.set
-        )
+        self.table.configure(yscrollcommand=scrollbar.set)
 
-        table_frame.grid_rowconfigure(0, weight=1)
-        table_frame.grid_columnconfigure(0, weight=1)
-        self.table.grid(
-            row=0, column=0, sticky="nsew", padx=(10, 0), pady=(10, 0)
+        self.table.pack(
+            side="left", fill="both", expand=True, padx=(10, 0), pady=10
         )
-        scrollbar.grid(
-            row=0, column=1, sticky="ns", padx=(0, 10), pady=(10, 0)
-        )
-        horizontal_scrollbar.grid(
-            row=1, column=0, sticky="ew", padx=(10, 10), pady=(0, 10)
-        )
+        scrollbar.pack(side="right", fill="y", padx=(0, 10), pady=10)
 
         # Full text of the selected row's notes
         self.issue_box = ctk.CTkTextbox(
@@ -379,13 +370,20 @@ class UploadFilesScreen(ctk.CTkFrame):
         if preview is None:
             return
 
-        self.review_file_label.configure(text=f"File: {preview.filename}")
+        self.review_file_label.configure(
+            text=f"File: {preview.filename}   "
+                 f"(recognized as: {', '.join(preview.format_labels)})"
+        )
 
         parts = [f"{len(preview.rows):,} rows read: {preview.ready:,} ready"]
         if preview.duplicates:
             parts.append(
                 f"{preview.duplicates:,} "
                 f"{'duplicate' if preview.duplicates == 1 else 'duplicates'}"
+            )
+        if preview.skipped:
+            parts.append(
+                f"{preview.skipped:,} skipped (already imported or voided)"
             )
         if preview.errors:
             parts.append(
@@ -399,6 +397,18 @@ class UploadFilesScreen(ctk.CTkFrame):
         self.summary_label.configure(text=summary)
 
         notes = []
+        if any(label != "Charity list" for label in preview.format_labels):
+            notes.append(
+                "Benevity and CanadaHelps donations are saved as already "
+                "receipted, because those platforms issue the tax receipt "
+                "themselves. Contact details such as email and phone, and "
+                "fees, are not imported."
+            )
+        if "Charity list" in preview.format_labels:
+            notes.append(
+                "Rows with a receipt number (#) are saved as already "
+                "receipted, and receipt numbers cannot be used twice."
+            )
         if preview.ignored_columns:
             notes.append(
                 "Columns not used: " + ", ".join(preview.ignored_columns)
@@ -412,8 +422,8 @@ class UploadFilesScreen(ctk.CTkFrame):
         if preview.errors:
             notes.append(
                 "Rows with problems are skipped. Fix them in your file "
-                "and import it again; rows already imported will show "
-                "as duplicates."
+                "and import it again; rows already imported are skipped "
+                "or marked as duplicates."
             )
         self.note_label.configure(text="  ".join(notes))
 
@@ -424,7 +434,8 @@ class UploadFilesScreen(ctk.CTkFrame):
             self.duplicates_checkbox.pack_forget()
 
         needs_attention = (
-            preview.errors or preview.duplicates or preview.with_warnings
+            preview.errors or preview.duplicates or preview.skipped
+            or preview.with_warnings
         )
         self.filter_menu.set(NEEDS_ATTENTION if needs_attention else ALL_ROWS)
 
@@ -455,6 +466,8 @@ class UploadFilesScreen(ctk.CTkFrame):
                 tag = "error"
             elif row.status == "duplicate":
                 tag = "duplicate"
+            elif row.status == "skipped":
+                tag = "skipped"
             elif row.warnings:
                 tag = "warning"
             else:
@@ -467,6 +480,7 @@ class UploadFilesScreen(ctk.CTkFrame):
                 values=(
                     row.location,
                     STATUS_LABELS[row.status],
+                    row.receipt_ref,
                     row.donation_date,
                     row.name,
                     row.address,
@@ -562,6 +576,11 @@ class UploadFilesScreen(ctk.CTkFrame):
             f" ({result.donors_created:,} new "
             f"{'donor' if result.donors_created == 1 else 'donors'})."
         )
+        if result.skipped_other:
+            message += (
+                f"\nSkipped {result.skipped_other:,} already imported or "
+                "voided."
+            )
         if result.skipped_duplicates:
             message += (
                 f"\nSkipped {result.skipped_duplicates:,} "
