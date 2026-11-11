@@ -22,15 +22,14 @@ class FirstAdminSetupPage(ctk.CTkFrame):
         self.grid_rowconfigure(0, weight=1)
 
         # Centered setup card
-        self.card = ctk.CTkFrame(
+        self.card = ctk.CTkScrollableFrame(
             self,
             corner_radius=18,
-            width=480
+            width=480,
+            height=560
         )
         self.card.grid(row=0, column=0, padx=20, pady=30)
         self.card.grid_columnconfigure(0, weight=1)
-        self.card.grid_propagate(False)
-        self.card.configure(width=480, height=560)
 
         self.show_initial_setup()
 
