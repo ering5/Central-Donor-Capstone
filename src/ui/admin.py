@@ -5,6 +5,7 @@ from tkinter import messagebox
 from db.auth import delete_user, list_users, user_has_permission
 from tax_receipts.charity_dialog import CharityDetailsDialog
 from ui.activity_log import ActivityLogWindow
+from db.backup_restore import BackupRestoreDialog
 from ui.user_management import (
     CreateUserDialog,
     ManageUserDialog,
@@ -14,10 +15,11 @@ from ui.user_management import (
 
 class AdminScreen(ctk.CTkFrame):
 
-    def __init__(self, master, on_back, current_user):
+    def __init__(self, master, on_back, current_user, on_logout=None):
         super().__init__(master)
 
         self.on_back = on_back
+        self.on_logout = on_logout
         self.current_user = current_user
         self.users = {}
         self.activity_window = None
@@ -137,6 +139,14 @@ class AdminScreen(ctk.CTkFrame):
             width=250,
             height=40,
             command=self.open_settings
+        ).pack(anchor="w", padx=25, pady=5)
+
+        ctk.CTkButton(
+            self.scrollable_frame,
+            text="Backup and Restore",
+            width=250,
+            height=40,
+            command=self.open_backup_restore
         ).pack(anchor="w", padx=25, pady=5)
 
         ctk.CTkButton(
@@ -279,6 +289,26 @@ class AdminScreen(ctk.CTkFrame):
             return
 
         self.activity_window = ActivityLogWindow(self, self.current_user)
+
+    def open_backup_restore(self):
+        """Back up or restore the database, or view the recovery key."""
+
+        BackupRestoreDialog(
+            self, self.current_user, on_restored=self.handle_restored
+        )
+
+    def handle_restored(self):
+        """After a restore the signed-in user may not exist any more, so
+        everyone signs in again."""
+
+        sign_out = self.on_logout or getattr(
+            self.winfo_toplevel(), "show_login", None
+        )
+
+        if sign_out:
+            sign_out()
+        else:
+            self.on_back()
 
     def open_settings(self):
         """Charity details printed on tax receipts."""

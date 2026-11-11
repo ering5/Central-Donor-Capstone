@@ -25,7 +25,7 @@ from PIL import Image, ImageOps
 from db.audit import clip, log_event
 from db.auth import user_has_permission
 from db.donations import format_amount, initialize_donation_tables, parse_amount_to_cents
-from db.encryption import database_session
+from db.encryption import database_session, register_database_reset
 from tax_receipts.receipt import (
     check_printable,
     combine_pdfs,
@@ -162,6 +162,15 @@ def initialize_receipt_tables():
 def _ensure_schema():
     if not _schema_ready:
         initialize_receipt_tables()
+
+
+def _reset_schema_state():
+    """Called after a backup is restored: check the tables again."""
+    global _schema_ready
+    _schema_ready = False
+
+
+register_database_reset(_reset_schema_state)
 
 
 def _clean(value):
@@ -891,7 +900,8 @@ def write_pdfs(current_user, issued, combined=False):
         raise ValueError(
             f"The receipts were issued and stored, but the PDF files could "
             f"not be saved to {folder}: {exc.strerror or exc}. Open them "
-            "from the Issued Receipts tab instead."
+            "from the Issued Receipts tab instead, or ask an administrator "
+            "to change the folder in Charity Details."
         ) from exc
 
     return folder, paths

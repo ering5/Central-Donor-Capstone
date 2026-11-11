@@ -10,7 +10,7 @@ from decimal import Decimal, InvalidOperation
 
 from db.audit import clip, log_event
 from db.auth import user_has_permission
-from db.encryption import database_session
+from db.encryption import database_session, register_database_reset
 
 PAYMENT_METHODS = ("Cash", "Cheque", "Debit", "Online", "In-kind", "Other")
 
@@ -114,6 +114,15 @@ def initialize_donation_tables():
 def _ensure_schema():
     if not _schema_ready:
         initialize_donation_tables()
+
+
+def _reset_schema_state():
+    """Called after a backup is restored: check the tables again."""
+    global _schema_ready
+    _schema_ready = False
+
+
+register_database_reset(_reset_schema_state)
 
 
 # ---------------------------------------------------------------------------

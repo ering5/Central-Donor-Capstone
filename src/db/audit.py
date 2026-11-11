@@ -30,6 +30,11 @@ ACTION_LABELS = {
     "receipt_issued": "Receipt issued",
     "receipt_voided": "Receipt voided",
     "charity_settings_changed": "Charity details changed",
+    "database_backup_created": "Backup created",
+    "database_restored": "Database restored",
+    "recovery_key_viewed": "Recovery key viewed",
+    "recovery_key_denied": "Recovery key request denied",
+    "donations_exported": "Donations exported",
 }
 
 CATEGORY_LABELS = {
@@ -38,6 +43,7 @@ CATEGORY_LABELS = {
     "users": "User accounts",
     "donations": "Donations and donors",
     "receipts": "Receipts and settings",
+    "system": "Backups and security",
 }
 
 CATEGORY_ACTIONS = {
@@ -63,6 +69,13 @@ CATEGORY_ACTIONS = {
         "receipt_issued",
         "receipt_voided",
         "charity_settings_changed",
+    ),
+    "system": (
+        "database_backup_created",
+        "database_restored",
+        "recovery_key_viewed",
+        "recovery_key_denied",
+        "donations_exported",
     ),
 }
 

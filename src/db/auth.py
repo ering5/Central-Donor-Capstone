@@ -53,6 +53,7 @@ def user_has_permission(user, permission):
     permissions = {
         "view_records": {"administrator", "regular", "viewer"},
         "edit_records": {"administrator", "regular"},
+        "export_records": {"administrator", "regular"},
         "upload_files": {"administrator", "regular"},
         "generate_receipts": {"administrator", "regular"},
         "manage_users": {"administrator"},

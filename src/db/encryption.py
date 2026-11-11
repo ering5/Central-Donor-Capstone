@@ -21,7 +21,8 @@ DB_PATH = DATA_DIR / "donor.db"
 # Re-exported so other modules catch the SQLCipher exception class. It is NOT
 # a subclass of sqlite3.IntegrityError, so `except sqlite3.IntegrityError`
 # would never catch errors raised by these connections.
-IntegrityError = getattr(sqlite, "IntegrityError")
+IntegrityError = sqlite.IntegrityError
+DatabaseError = sqlite.DatabaseError
 
 KEYRING_SERVICE = "CentralDonor"
 KEYRING_ACCOUNT = "database-key"
@@ -89,12 +90,20 @@ def restore_database_key(key):
         ) from exc
 
 
-def get_connection():
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
+def connect_to(path, key, read_only=False):
+    """Open the encrypted database file at `path` with `key`.
 
-    key = get_database_key()
+    Raises DatabaseError if the key does not open it. With read_only=True
+    the file can neither be changed nor created.
+    """
+    key = _validate_key(key)
 
-    connection = getattr(sqlite, "connect")(str(DB_PATH))
+    if read_only:
+        connection = sqlite.connect(
+            Path(path).resolve().as_uri() + "?mode=ro", uri=True
+        )
+    else:
+        connection = sqlite.connect(str(path))
 
     try:
         # Raw-key form: SQLCipher uses these 32 bytes directly instead of
@@ -105,14 +114,36 @@ def get_connection():
         # Force SQLCipher to verify that the key opens the database.
         connection.execute("SELECT count(*) FROM sqlite_master").fetchone()
 
-        connection.row_factory = getattr(sqlite, "Row")
-        connection.execute("PRAGMA foreign_keys = ON")
+        connection.row_factory = sqlite.Row
+        if not read_only:
+            connection.execute("PRAGMA foreign_keys = ON")
 
         return connection
 
     except Exception:
         connection.close()
         raise
+
+
+def get_connection():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+    return connect_to(DB_PATH, get_database_key())
+
+
+# Modules that remember "my tables exist" register a reset here, so that
+# restoring a backup (which can be older, with fewer tables or columns) makes
+# them check the database again.
+_reset_callbacks = []
+
+
+def register_database_reset(callback):
+    _reset_callbacks.append(callback)
+
+
+def notify_database_replaced():
+    for callback in list(_reset_callbacks):
+        callback()
 
 
 @contextmanager
