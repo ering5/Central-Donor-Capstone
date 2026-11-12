@@ -1,19 +1,15 @@
 """Authentication and user management for Central Donor."""
 
 from db.audit import ensure_audit_table, log_event
-from db.encryption import IntegrityError, database_session
-from pathlib import Path
+from db.encryption import DATA_DIR, DB_PATH, IntegrityError, database_session
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError, VerificationError
 
 
-# Store the database in the project's data folder.
-PROJECT_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = PROJECT_DIR / "data"
-DATA_DIR.mkdir(parents=True, exist_ok=True)
-
-DB_PATH = DATA_DIR / "donor.db"
+# Where the database lives is decided in db.encryption (a per-user folder, so
+# it survives restarts of a packaged .exe). DATA_DIR and DB_PATH are imported
+# above for any code that still reads them from here.
 
 password_hasher = PasswordHasher()
 

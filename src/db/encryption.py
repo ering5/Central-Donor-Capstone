@@ -3,10 +3,19 @@
 The database key is a random 256-bit value generated on first run and kept in
 Windows Credential Manager (through the `keyring` package), so it is tied to
 the signed-in Windows account and is never stored beside the database.
+
+The database lives in a per-user folder (on Windows,
+%LOCALAPPDATA%\\CentralDonor), never next to the program files. A packaged
+.exe unpacks itself into a temporary folder that is deleted when the program
+closes, so anything stored beside the code would be lost on every restart.
 """
 
+import os
 import re
 import secrets
+import sqlite3
+import shutil
+import sys
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -14,15 +23,46 @@ import keyring
 from keyring.errors import KeyringError
 from sqlcipher3 import dbapi2 as sqlite
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = PROJECT_DIR / "data"
+# Older versions kept the database in <project>/data.
+LEGACY_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+
+
+def _default_data_dir():
+    """The folder for the database and backups.
+
+    Set the CENTRAL_DONOR_DATA environment variable to use another folder
+    (for testing, or to keep the data on a different drive).
+    """
+    override = os.environ.get("CENTRAL_DONOR_DATA")
+    if override:
+        return Path(override)
+
+    if sys.platform == "win32":
+        base = Path(
+            os.environ.get("LOCALAPPDATA")
+            or (Path.home() / "AppData" / "Local")
+        )
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(
+            os.environ.get("XDG_DATA_HOME")
+            or (Path.home() / ".local" / "share")
+        )
+
+    return base / "CentralDonor"
+
+
+DATA_DIR = _default_data_dir()
 DB_PATH = DATA_DIR / "donor.db"
 
 # Re-exported so other modules catch the SQLCipher exception class. It is NOT
 # a subclass of sqlite3.IntegrityError, so `except sqlite3.IntegrityError`
 # would never catch errors raised by these connections.
-IntegrityError = sqlite.IntegrityError
-DatabaseError = sqlite.DatabaseError
+# Some SQLCipher stubs do not expose these names as static attributes, so guard
+# them with getattr() and fall back to the stdlib equivalents.
+IntegrityError = getattr(sqlite, "IntegrityError", sqlite3.IntegrityError)
+DatabaseError = getattr(sqlite, "DatabaseError", sqlite3.DatabaseError)
 
 KEYRING_SERVICE = "CentralDonor"
 KEYRING_ACCOUNT = "database-key"
@@ -99,11 +139,11 @@ def connect_to(path, key, read_only=False):
     key = _validate_key(key)
 
     if read_only:
-        connection = sqlite.connect(
+        connection = getattr(sqlite, "connect")(
             Path(path).resolve().as_uri() + "?mode=ro", uri=True
         )
     else:
-        connection = sqlite.connect(str(path))
+        connection = getattr(sqlite, "connect")(str(path))
 
     try:
         # Raw-key form: SQLCipher uses these 32 bytes directly instead of
@@ -114,7 +154,7 @@ def connect_to(path, key, read_only=False):
         # Force SQLCipher to verify that the key opens the database.
         connection.execute("SELECT count(*) FROM sqlite_master").fetchone()
 
-        connection.row_factory = sqlite.Row
+        connection.row_factory = getattr(sqlite, "Row", sqlite3.Row)
         if not read_only:
             connection.execute("PRAGMA foreign_keys = ON")
 
@@ -125,8 +165,35 @@ def connect_to(path, key, read_only=False):
         raise
 
 
-def get_connection():
+_legacy_checked = False
+
+
+def prepare_data_dir():
+    """Create the data folder, and once copy a database left in the old
+    location (<project>/data) into it so existing data is not stranded."""
+    global _legacy_checked
+
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+    if _legacy_checked:
+        return
+    _legacy_checked = True
+
+    legacy = LEGACY_DATA_DIR / "donor.db"
+    if (
+        not getattr(sys, "frozen", False)
+        and legacy.is_file()
+        and not DB_PATH.exists()
+        and legacy.resolve() != DB_PATH.resolve()
+    ):
+        try:
+            shutil.copy2(legacy, DB_PATH)
+        except OSError:
+            pass  # the program then starts with an empty database
+
+
+def get_connection():
+    prepare_data_dir()
 
     return connect_to(DB_PATH, get_database_key())
 
