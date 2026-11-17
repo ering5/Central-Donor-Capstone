@@ -1,9 +1,12 @@
-
+"""db/helper.py
+This module contains helper functions for database operations."""
 import secrets
+from pathlib import Path
 import keyring
 
 SERVICE_NAME = "CentralDonor.Database"
 KEY_NAME = "encryption-key"
+DB_PATH = Path(__file__).resolve().parent / "database.db"
 
 
 def get_database_key():

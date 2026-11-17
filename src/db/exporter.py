@@ -84,11 +84,19 @@ def _money(cents):
 
 def _build_workbook(donations, current_user, scope_note):
     workbook = Workbook()
-    workbook.properties.creator = "Central Donor"
-    workbook.properties.title = "Donations"
+    document_properties = workbook.properties
+    if document_properties is None:
+        from openpyxl.packaging.core import DocumentProperties
+
+        document_properties = DocumentProperties()
+        workbook.properties = document_properties
+    assert document_properties is not None
+    document_properties.creator = "Central Donor"
+    document_properties.title = "Donations"
 
     # ----- Donations sheet
     sheet = workbook.active
+    assert sheet is not None
     sheet.title = "Donations"
 
     for column, heading in enumerate(HEADERS, start=1):

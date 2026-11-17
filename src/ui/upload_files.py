@@ -9,8 +9,10 @@ import os
 
 from db.auth import user_has_permission
 from db.donations import format_amount
-from db.importer import ImportFileError, import_rows, parse_donation_file
-
+from db.importer import (
+    ImportFileError, confirm_unknown_method, import_rows,
+    parse_donation_file,
+)
 ALL_ROWS = "All rows"
 NEEDS_ATTENTION = "Needs attention"
 
@@ -230,7 +232,10 @@ class UploadFilesScreen(ctk.CTkFrame):
     def create_review_widgets(self):
         """Build the review panel (hidden until a file has been read)."""
 
-        self.review_frame = ctk.CTkFrame(self, fg_color="transparent")
+        self.review_frame = ctk.CTkScrollableFrame(
+            self,
+            fg_color="transparent"
+        )
 
         ctk.CTkLabel(
             self.review_frame,
@@ -340,7 +345,25 @@ class UploadFilesScreen(ctk.CTkFrame):
         )
         self.issue_box.pack(fill="x", padx=25, pady=(0, 10))
         self.table.bind("<<TreeviewSelect>>", self.show_selected_issue)
+                # Quick fix for an unrecognized payment method
+        fix_frame = ctk.CTkFrame(self.review_frame)
+        fix_frame.pack(fill="x", padx=25, pady=(0, 10))
 
+        self.fix_label = ctk.CTkLabel(
+            fix_frame, text="", wraplength=620, justify="left", anchor="w"
+        )
+        self.fix_label.pack(
+            side="left", fill="x", expand=True, padx=15, pady=10
+        )
+
+        self.fix_button = ctk.CTkButton(
+            fix_frame,
+            text="Set Method to Other...",
+            width=200,
+            command=self.fix_selected_method
+        )
+        self.fix_button.pack(side="right", padx=15, pady=10)
+        self.update_fix_bar(None)
         buttons = ctk.CTkFrame(self.review_frame, fg_color="transparent")
         buttons.pack(fill="x", padx=25, pady=(0, 25))
 
@@ -363,8 +386,8 @@ class UploadFilesScreen(ctk.CTkFrame):
             command=self.cancel_import
         ).pack(side="left")
 
-    def show_review(self):
-        """Switch from the file picker to the review panel."""
+    def update_summary(self):
+        """Refresh the summary, notes and duplicate checkbox."""
 
         preview = self.preview
         if preview is None:
@@ -409,6 +432,13 @@ class UploadFilesScreen(ctk.CTkFrame):
                 "Rows with a receipt number (#) are saved as already "
                 "receipted, and receipt numbers cannot be used twice."
             )
+        if preview.method_fixes:
+            notes.append(
+                f"{preview.method_fixes:,} unrecognized payment "
+                f"{'method was' if preview.method_fixes == 1 else 'methods were'}"
+                " set to Other (the original text is in the notes). "
+                "Your file itself is not changed."
+            )
         if preview.ignored_columns:
             notes.append(
                 "Columns not used: " + ", ".join(preview.ignored_columns)
@@ -427,11 +457,20 @@ class UploadFilesScreen(ctk.CTkFrame):
             )
         self.note_label.configure(text="  ".join(notes))
 
-        self.include_duplicates.set(False)
         if preview.duplicates:
             self.duplicates_checkbox.pack(side="left")
         else:
             self.duplicates_checkbox.pack_forget()
+
+    def show_review(self):
+        """Switch from the file picker to the review panel."""
+
+        preview = self.preview
+        if preview is None:
+            return
+
+        self.include_duplicates.set(False)
+        self.update_summary()
 
         needs_attention = (
             preview.errors or preview.duplicates or preview.skipped
@@ -444,7 +483,6 @@ class UploadFilesScreen(ctk.CTkFrame):
 
         self.scrollable_frame.pack_forget()
         self.review_frame.pack(fill="both", expand=True)
-
     def refresh_table(self):
 
         preview = self.preview
@@ -493,7 +531,8 @@ class UploadFilesScreen(ctk.CTkFrame):
             )
 
         self.set_issue_text("Select a row to see its notes.")
-
+        self.update_fix_bar(None)
+    
     def set_issue_text(self, text):
         self.issue_box.configure(state="normal")
         self.issue_box.delete("1.0", "end")
@@ -509,6 +548,7 @@ class UploadFilesScreen(ctk.CTkFrame):
 
         row = preview.rows[int(selected[0])]
         self.set_issue_text(row.issues() or "No problems found in this row.")
+        self.update_fix_bar(row)
 
     def importable_count(self):
         preview = self.preview
@@ -610,3 +650,92 @@ class UploadFilesScreen(ctk.CTkFrame):
 
         self.review_frame.pack_forget()
         self.scrollable_frame.pack(fill="both", expand=True)
+
+    def update_fix_bar(self, row):
+        """Offer the quick fix only for an unrecognized payment method."""
+
+        if self.can_upload and row is not None and row.can_confirm_unknown_method:
+            self.fix_label.configure(
+                text=f"The payment method \"{row.unknown_method}\" is not "
+                     "recognized. You can save this donation as \"Other\" "
+                     "and keep the original text in its notes."
+            )
+            self.fix_button.configure(state="normal")
+        else:
+            self.fix_label.configure(
+                text="To fix an unrecognized payment method, select its "
+                     "row in the list above."
+            )
+            self.fix_button.configure(state="disabled")
+
+    def fix_selected_method(self):
+        """Set the selected row's payment method to Other, after asking."""
+
+        preview = self.preview
+        selected = self.table.selection()
+        if preview is None or not selected:
+            return
+
+        index = int(selected[0])
+        row = preview.rows[index]
+        if not row.can_confirm_unknown_method:
+            return
+
+        amount = format_amount(row.amount_cents) if row.amount_cents else "no amount"
+        confirmed = messagebox.askyesno(
+            "Change Payment Method",
+            f"{row.location}: {row.name or 'unnamed donor'}, "
+            f"{row.donation_date or 'no date'}, {amount}\n\n"
+            f"The payment method \"{row.unknown_method}\" is not "
+            "recognized.\n\n"
+            "Save this donation with the payment method \"Other\" and add "
+            f"\"Payment method: {row.unknown_method}\" to its notes?",
+            parent=self
+        )
+        if not confirmed:
+            return
+
+        try:
+            confirm_unknown_method(self.current_user, preview, row)
+        except (ValueError, PermissionError) as exc:
+            messagebox.showerror("Cannot Change Method", str(exc), parent=self)
+            return
+
+        self.update_summary()
+        self.refresh_table()
+        self.update_import_button()
+
+        if row.status == "error":
+            messagebox.showinfo(
+                "Payment Method Changed",
+                "The payment method was changed, but this row has other "
+                "problems and will not be imported until they are fixed "
+                "in your file.",
+                parent=self
+            )
+
+        self.select_next_fixable(index)
+
+    def select_next_fixable(self, after_index):
+        """Select the next row that can still be fixed, to speed up a run
+        of them."""
+
+        preview = self.preview
+        if preview is None:
+            return
+
+        fixable = [
+            i for i, r in enumerate(preview.rows)
+            if r.can_confirm_unknown_method
+        ]
+        ordered = (
+            [i for i in fixable if i > after_index]
+            + [i for i in fixable if i <= after_index]
+        )
+        for i in ordered:
+            iid = str(i)
+            if self.table.exists(iid):
+                self.table.selection_set(iid)
+                self.table.focus(iid)
+                self.table.see(iid)
+                return
