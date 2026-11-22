@@ -391,8 +391,8 @@ def stamp_void(pdf_bytes):
     writer = PdfWriter()
 
     for page in reader.pages:
-        page.merge_page(overlay)
         writer.add_page(page)
+        writer.pages[-1].merge_page(overlay)
 
     output = io.BytesIO()
     writer.write(output)
